@@ -21,6 +21,7 @@ button.ghost{background:transparent;color:#fff;border:2px solid rgba(255,255,255
 button:disabled{opacity:.45;cursor:default}
 .opts{display:flex;flex-direction:column;gap:9px;margin:16px 2px 6px;font-size:14px;color:#e6e8ff}
 .opts input{margin-right:8px;transform:scale(1.15)}
+.send{display:block;text-align:center;margin-top:10px;padding:13px;border-radius:16px;background:#1c64f2;color:#fff;font-weight:800;text-decoration:none}
 .hint{font-size:13px;color:#b9bde6;line-height:1.5;margin:10px 2px 0}
 #loading{font-size:14px;color:#ffd23f;margin-bottom:4px}
 #hud{position:fixed;left:12px;right:12px;bottom:12px;display:flex;gap:8px;align-items:center;background:rgba(15,12,35,.7);border-radius:16px;padding:8px 10px}
@@ -46,6 +47,7 @@ button:disabled{opacity:.45;cursor:default}
   <div id="loading">장기 만드는 중…</div>
   <button id="btnVR" disabled>VR로 탑승하기</button>
   <button id="btnFlat" class="ghost" disabled>화면으로 미리보기</button>
+  <a id="btnSend" class="send" href="#">Meta Quest로 보내기 (휴대폰·PC에서)</a>
   <div class="opts">
     <label><input type="checkbox" id="optComfort">편안 모드 (멀미 줄이기 · 흔들림/기울기 약하게)</label>
     <label><input type="checkbox" id="optSound" checked>사운드</label>
@@ -1169,6 +1171,8 @@ const ui={
   count(on){$('menu').classList.add('hide');$('done').classList.add('hide');if(!inVR)$('hud').classList.remove('hide');},
   done(){if(!inVR)$('done').classList.remove('hide');},
 };
+{const tgt=location.origin.endsWith('github.io')?'https://baektt-maker.github.io/body-coaster-vr/':location.href.split('?')[0];
+  $('btnSend').href='https://www.oculus.com/open_url/?url='+encodeURIComponent(tgt);$('btnSend').target='_blank';if(isQuest)$('btnSend').style.display='none';}
 $('optComfort').onchange=e=>{comfort=e.target.checked;};
 $('optSound').onchange=e=>sound.setOn(e.target.checked);
 $('optHQ').checked=HQ;$('optHQ').onchange=e=>{const p=new URLSearchParams(location.search);p.set('hq',e.target.checked?'1':'0');location.search=p.toString();};
