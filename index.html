@@ -242,7 +242,7 @@ const params=new URLSearchParams(location.search);
 const UA=navigator.userAgent;
 const isQuest=/OculusBrowser|Quest/i.test(UA);
 const isMobile=/Android|iPhone|iPad/i.test(UA)&&!isQuest;
-const HQ=params.has('hq')?params.get('hq')==='1':(isQuest?/Quest 3|Quest Pro/i.test(UA):!isMobile);
+const HQ=params.has('hq')?params.get('hq')==='1':(!isQuest&&!isMobile);
 const DEBUG_S=params.has('s')?parseFloat(params.get('s')):null;
 const V3=THREE.Vector3;
 const srgb=(r,g,b)=>new THREE.Color().setRGB(r,g,b,THREE.SRGBColorSpace);
@@ -268,7 +268,7 @@ const rig=new THREE.Group(); scene.add(rig); rig.add(camera);
 
 const hemi=new THREE.HemisphereLight(0xcfe8ff,0xffe6c8,1.4); scene.add(hemi);
 const sun=new THREE.DirectionalLight(0xfff2dd,2.4); sun.position.set(60,140,30); scene.add(sun); scene.add(sun.target);
-const lamp=new THREE.PointLight(0xffe8d6,0,26,1.6); lamp.position.set(0,0.45,-1.3); rig.add(lamp);
+const lamp=new THREE.PointLight(0xffe8d6,0,26,1.6); lamp.position.set(0,0.45,-1.3); if(HQ)rig.add(lamp);
 const spot=new THREE.SpotLight(0xfff0e2,0,95,0.75,0.7,1.4); spot.position.set(0,0.6,-0.9); rig.add(spot);
 const spotT=new THREE.Object3D(); spotT.position.set(0,-1.2,-22); rig.add(spotT); spot.target=spotT;
 
@@ -454,7 +454,7 @@ const _dummy=new THREE.Object3D();
 function buildVilli(){for(const nm of ['duo','small'])buildVilliIn(nm);}
 function buildVilliIn(nm){
   const A=S[nm],o=new Float32Array(11);
-  const geo=new THREE.CapsuleGeometry(0.1,0.72,3,8);
+  const geo=HQ?new THREE.CapsuleGeometry(0.1,0.72,3,8):new THREE.CapsuleGeometry(0.1,0.72,1,5);
   const cA=srgb(0.72,0.36,0.34),cB=srgb(0.95,0.66,0.56),cols=[];const p=geo.attributes.position;
   for(let i=0;i<p.count;i++){const k=clamp((p.getY(i)+0.46)/0.92,0,1);cols.push(lerp(cA.r,cB.r,k),lerp(cA.g,cB.g,k),lerp(cA.b,cB.b,k));}
   geo.setAttribute('color',new THREE.Float32BufferAttribute(cols,3));
@@ -466,7 +466,7 @@ function buildVilliIn(nm){
       transformed.x+=sin(uTime*2.3+ph)*0.08*k*k; transformed.z+=cos(uTime*1.9+ph*1.3)*0.08*k*k;
       float dR=iData.x-uRiderS; float nearK=smoothstep(1.5,8.0,abs(dR));
       float wv=0.5+0.5*sin(iData.x*0.5-uTime*3.0); transformed.y+=pow(wv,5.0)*0.45*mix(0.3,1.0,nearK)/iData.y; }`);};
-  const step=HQ?0.38:0.55,per=HQ?30:20;
+  const step=HQ?0.38:0.7,per=HQ?30:16;
   const P=new V3(),T=new V3(),N=new V3(),B=new V3(),inw=new V3(),X=new V3(),Z=new V3(),base=new V3();
   for(let cs=A.s0+3;cs<A.s1-3;cs+=30){const ce=Math.min(cs+30,A.s1-3);const mats=[],data=[],colz=[];
     for(let s=cs;s<ce;s+=step){frameC(s,P,T,N,B);
@@ -787,7 +787,8 @@ function buildPapilla(){
 }
 
 // ---------------- particles ----------------
-const PV=`attribute vec3 aVel; attribute float aSize; attribute vec4 aCol; attribute float aType; attribute float aPh;
+const PV=`#define PMAX ${HQ?'110.0':'40.0'}
+attribute vec3 aVel; attribute float aSize; attribute vec4 aCol; attribute float aType; attribute float aPh;
 uniform float uTime; uniform float uHalfH; varying vec4 vC; varying float vT;
 void main(){ vec3 p=position; float a=aCol.a;
  if(aType<0.5){ p+=aVel*sin(uTime*0.6+aPh); }
@@ -795,7 +796,7 @@ void main(){ vec3 p=position; float a=aCol.a;
  else if(aType<2.5){ float f=fract(uTime*0.15+aPh); p.y+=f*7.0; p+=aVel*sin(uTime+aPh*6.0)*0.4; a*=smoothstep(0.0,0.15,f)*(1.0-smoothstep(0.8,1.0,f)); }
  else { float f=fract(uTime*0.22+aPh); p.y-=f*f*6.0; a*=smoothstep(0.0,0.1,f)*(1.0-smoothstep(0.85,1.0,f)); }
  vec4 mv=modelViewMatrix*vec4(p,1.0); float d=-mv.z; gl_Position=projectionMatrix*mv;
- gl_PointSize=clamp(aSize*projectionMatrix[1][1]*uHalfH/max(d,0.1),1.0,110.0);
+ gl_PointSize=clamp(aSize*projectionMatrix[1][1]*uHalfH/max(d,0.1),1.0,PMAX);
  a*=(1.0-smoothstep(26.0,52.0,d))*smoothstep(0.4,1.3,d); vC=vec4(aCol.rgb,a); vT=aType; }`;
 const PF=`varying vec4 vC; varying float vT;
 void main(){ vec2 q=gl_PointCoord*2.0-1.0; float r=dot(q,q); if(r>1.0) discard;
@@ -1050,8 +1051,8 @@ const _c=new THREE.Color();
 function updateEnv(dt,instant=false){const e=ENV[core.secAt(riderS+3).name]||ENV0;const k=instant?1:1-Math.exp(-dt*(flash>0.05?6:1.6));
   env.fog.lerp(_c.set(e.fog),k);env.sky.lerp(_c.set(e.sky),k);env.gnd.lerp(_c.set(e.gnd),k);
   for(const f of ['near','far','hemi','sun','lamp','spot','glow','view'])env[f]+=(e[f]-env[f])*k;
-  scene.fog.color.copy(env.fog);scene.fog.near=env.near;scene.fog.far=env.far;hemi.color.copy(env.sky);hemi.groundColor.copy(env.gnd);hemi.intensity=env.hemi;
-  sun.intensity=env.sun;lamp.intensity=env.lamp;spot.intensity=env.spot;U.uGlow.value=env.glow;}
+  scene.fog.color.copy(env.fog);scene.fog.near=env.near*(HQ?1:0.8);scene.fog.far=env.far*(HQ?1:0.75);hemi.color.copy(env.sky);hemi.groundColor.copy(env.gnd);hemi.intensity=env.hemi;
+  sun.intensity=env.sun;lamp.intensity=env.lamp;spot.intensity=env.spot*(HQ?1:0.75);U.uGlow.value=env.glow;}
 function inGut(name){return core.secAt(riderS).name===name;}
 
 // ---------------- ride state ----------------
@@ -1162,10 +1163,10 @@ async function init(){
 const clock=new THREE.Clock();
 const _gs=new THREE.Vector2();
 function tick(){
-  const dt=window.__fdt||Math.min(0.05,clock.getDelta());T+=dt;U.uTime.value=T;
+  const dt=window.__fdt||Math.min(0.1,clock.getDelta());T+=dt;U.uTime.value=T;
   let climbing=false;
   if(state==='count'){countT-=dt;const n=Math.ceil(countT);setHudCount(n);if(countT<=0){state='ride';hud.visible=false;$('countBig').textContent='';}}
-  else if(state==='ride')climbing=step(dt);
+  else if(state==='ride'){let rem=dt;while(rem>1e-4&&state==='ride'){const h=Math.min(rem,0.034);climbing=step(h);rem-=h;}}
   else if(state==='idle'&&inVR){idleT+=dt;if(idleT>12)startCount();}
   else if(state==='done'){doneT+=dt;}
   if(state==='menu'){riderS=0;}
@@ -1177,7 +1178,7 @@ function tick(){
   updateEnv(dt);
   if(!inVR){camera.rotation.set(pitch,yaw,0);if(state==='menu'){camera.rotation.set(-0.08+Math.sin(T*0.2)*0.05,Math.sin(T*0.15)*0.25,0);}}
   // streaming visibility
-  const ahead=env.view,behind=riderS>S.anal.s1?60:22;
+  const ahead=env.view*(HQ?1:0.75),behind=riderS>S.anal.s1?60:22;
   const outside=riderS>S.anal.s1+0.5;
   for(const e of stream)e.obj.visible=outside?(e.s1>S.anal.s1-1&&e.s0<riderS+ahead):(e.s1>riderS-behind&&e.s0<riderS+ahead);
   if(skyMesh)skyMesh.visible=!outside;
