@@ -33,6 +33,8 @@ button:disabled{opacity:.45;cursor:default}
 #info{position:fixed;left:14px;top:14px;width:min(440px,calc(100% - 28px));background:rgba(4,16,26,.9);border:2px solid #5fe1ff;border-radius:16px;padding:14px 16px;font-size:16px;line-height:1.55;max-height:62vh;overflow:auto}
 #info.flash{animation:fl 1s ease-out}@keyframes fl{0%{box-shadow:0 0 0 0 rgba(95,225,255,.9);transform:scale(1.03)}100%{box-shadow:0 0 0 18px rgba(95,225,255,0);transform:scale(1)}}
 #info .it{font-weight:900;font-size:23px}#info .ie{color:#8fb7c8;font-size:12px;margin-bottom:6px}#info ul{margin:6px 0 0;padding-left:18px}#info li{margin:3px 0}#info b{color:#ffd84a}
+#rec{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto;background:#0b0a18}
+#rec select{font:inherit;padding:6px;border-radius:8px;margin-left:8px}
 #done{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
 #done .card{pointer-events:auto;text-align:center}
 </style>
@@ -1068,29 +1070,30 @@ fade.renderOrder=1000;camera.add(fade);
 
 // ---------------- sound ----------------
 const sound={ctx:null,on:true,
-  init(){if(this.ctx)return;const C=window.AudioContext||window.webkitAudioContext;if(!C)return;const ctx=this.ctx=new C();
+  at:null,now(){return this.at!=null?this.at:this.ctx.currentTime;},
+  init(offline){if(this.ctx&&!offline)return;const C=window.AudioContext||window.webkitAudioContext;if(!C&&!offline)return;const ctx=this.ctx=offline||new C();
     this.master=ctx.createGain();this.master.gain.value=this.on?0.9:0;const comp=ctx.createDynamicsCompressor();this.master.connect(comp);comp.connect(ctx.destination);
     const buf=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate);const d=buf.getChannelData(0);let last=0;for(let i=0;i<d.length;i++){const w=Math.random()*2-1;d[i]=w;}this.noise=buf;
     const mk=(type,f,q)=>{const s=ctx.createBufferSource();s.buffer=buf;s.loop=true;const fl=ctx.createBiquadFilter();fl.type=type;fl.frequency.value=f;fl.Q.value=q;const g=ctx.createGain();g.gain.value=0;s.connect(fl);fl.connect(g);g.connect(this.master);s.start();return g;};
     this.rumble=mk('lowpass',130,0.7);this.wind=mk('bandpass',800,0.5);this.hum=mk('lowpass',70,1.0);this.nextBeat=0;this.nextGurgle=0;this.nextClick=0;},
   env(g,peak,a,dcy,at){g.gain.setValueAtTime(0.0001,at);g.gain.exponentialRampToValueAtTime(peak,at+a);g.gain.exponentialRampToValueAtTime(0.0001,at+a+dcy);},
   thump(at,vol=0.5){const c=this.ctx,o=c.createOscillator(),g=c.createGain();o.frequency.setValueAtTime(58,at);o.frequency.exponentialRampToValueAtTime(36,at+0.22);o.connect(g);g.connect(this.master);this.env(g,vol,0.02,0.24,at);o.start(at);o.stop(at+0.3);},
-  squelch(big=false){if(!this.ctx)return;const c=this.ctx,t=c.currentTime;const s=c.createBufferSource();s.buffer=this.noise;const f=c.createBiquadFilter();f.type='lowpass';f.Q.value=8;
+  squelch(big=false){if(!this.ctx)return;const c=this.ctx,t=this.now();const s=c.createBufferSource();s.buffer=this.noise;const f=c.createBiquadFilter();f.type='lowpass';f.Q.value=8;
     f.frequency.setValueAtTime(2200,t);f.frequency.exponentialRampToValueAtTime(180,t+0.45);const g=c.createGain();s.connect(f);f.connect(g);g.connect(this.master);this.env(g,big?0.8:0.45,0.02,0.45,t);s.start(t);s.stop(t+0.6);
     const o=c.createOscillator(),g2=c.createGain();o.type='sine';o.frequency.setValueAtTime(big?260:200,t);o.frequency.exponentialRampToValueAtTime(55,t+0.35);o.connect(g2);g2.connect(this.master);this.env(g2,big?0.6:0.35,0.01,0.35,t);o.start(t);o.stop(t+0.45);},
-  gurgle(){const c=this.ctx,t=c.currentTime;for(let k=0;k<3;k++){const o=c.createOscillator(),g=c.createGain();const at=t+k*rnd(0.05,0.12);o.frequency.setValueAtTime(rnd(180,320),at);o.frequency.exponentialRampToValueAtTime(rnd(500,900),at+0.07);o.connect(g);g.connect(this.master);this.env(g,0.07,0.01,0.08,at);o.start(at);o.stop(at+0.12);}},
-  click(){const c=this.ctx,t=c.currentTime,o=c.createOscillator(),g=c.createGain();o.type='square';o.frequency.value=900;o.connect(g);g.connect(this.master);this.env(g,0.05,0.002,0.03,t);o.start(t);o.stop(t+0.05);},
-  tada(){if(!this.ctx)return;const c=this.ctx,t=c.currentTime;[523.25,659.25,783.99,1046.5].forEach((f,i)=>{const o=c.createOscillator(),g=c.createGain();o.type='triangle';o.frequency.value=f;o.connect(g);g.connect(this.master);const at=t+i*0.11;this.env(g,0.22,0.01,i===3?1.2:0.35,at);o.start(at);o.stop(at+1.5);});},
-  update(v,inside,climb){if(!this.ctx)return;const t=this.ctx.currentTime,vf=clamp(v/18,0,1);
+  gurgle(){const c=this.ctx,t=this.now();for(let k=0;k<3;k++){const o=c.createOscillator(),g=c.createGain();const at=t+k*rnd(0.05,0.12);o.frequency.setValueAtTime(rnd(180,320),at);o.frequency.exponentialRampToValueAtTime(rnd(500,900),at+0.07);o.connect(g);g.connect(this.master);this.env(g,0.07,0.01,0.08,at);o.start(at);o.stop(at+0.12);}},
+  click(){const c=this.ctx,t=this.now(),o=c.createOscillator(),g=c.createGain();o.type='square';o.frequency.value=900;o.connect(g);g.connect(this.master);this.env(g,0.05,0.002,0.03,t);o.start(t);o.stop(t+0.05);},
+  tada(d=0){if(!this.ctx)return;const c=this.ctx,t=this.now()+d;[523.25,659.25,783.99,1046.5].forEach((f,i)=>{const o=c.createOscillator(),g=c.createGain();o.type='triangle';o.frequency.value=f;o.connect(g);g.connect(this.master);const at=t+i*0.11;this.env(g,0.22,0.01,i===3?1.2:0.35,at);o.start(at);o.stop(at+1.5);});},
+  update(v,inside,climb){if(!this.ctx)return;const t=this.now(),vf=clamp(v/18,0,1);
     this.rumble.gain.setTargetAtTime(v>0.1?0.05+0.45*vf:0,t,0.1);this.wind.gain.setTargetAtTime(vf*vf*0.35,t,0.15);this.hum.gain.setTargetAtTime(inside?0.12:0,t,0.5);
     if(inside&&t>this.nextBeat){this.thump(t+0.01,0.45);this.thump(t+0.29,0.3);this.nextBeat=t+0.95;}
     if(climb&&t>this.nextClick){this.click();this.nextClick=t+0.13;}
     if(inGut('stom')&&t>this.nextGurgle){this.gurgle();this.nextGurgle=t+rnd(0.8,2.4);}},
-  squirt(){if(!this.ctx)return;const c=this.ctx,t=c.currentTime,s=c.createBufferSource();s.buffer=this.noise;const f=c.createBiquadFilter();f.type='highpass';f.frequency.value=2500;const g=c.createGain();s.connect(f);f.connect(g);g.connect(this.master);this.env(g,0.12,0.01,0.35,t);s.start(t);s.stop(t+0.45);},
-  chime(){if(!this.ctx)return;const c=this.ctx,t=c.currentTime;[[880,0],[1318.5,0.14]].forEach(([f,d])=>{const o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.value=f;o.connect(g);g.connect(this.master);this.env(g,0.28,0.01,0.6,t+d);o.start(t+d);o.stop(t+d+0.8);});},
-  splash(){if(!this.ctx)return;const c=this.ctx,t=c.currentTime,s=c.createBufferSource();s.buffer=this.noise;const f=c.createBiquadFilter();f.type='bandpass';f.frequency.setValueAtTime(900,t);f.frequency.exponentialRampToValueAtTime(300,t+0.6);const g=c.createGain();s.connect(f);f.connect(g);g.connect(this.master);this.env(g,0.9,0.01,0.7,t);s.start(t);s.stop(t+0.8);
+  squirt(){if(!this.ctx)return;const c=this.ctx,t=this.now(),s=c.createBufferSource();s.buffer=this.noise;const f=c.createBiquadFilter();f.type='highpass';f.frequency.value=2500;const g=c.createGain();s.connect(f);f.connect(g);g.connect(this.master);this.env(g,0.12,0.01,0.35,t);s.start(t);s.stop(t+0.45);},
+  chime(){if(!this.ctx)return;const c=this.ctx,t=this.now();[[880,0],[1318.5,0.14]].forEach(([f,d])=>{const o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.value=f;o.connect(g);g.connect(this.master);this.env(g,0.28,0.01,0.6,t+d);o.start(t+d);o.stop(t+d+0.8);});},
+  splash(){if(!this.ctx)return;const c=this.ctx,t=this.now(),s=c.createBufferSource();s.buffer=this.noise;const f=c.createBiquadFilter();f.type='bandpass';f.frequency.setValueAtTime(900,t);f.frequency.exponentialRampToValueAtTime(300,t+0.6);const g=c.createGain();s.connect(f);f.connect(g);g.connect(this.master);this.env(g,0.9,0.01,0.7,t);s.start(t);s.stop(t+0.8);
     const o=c.createOscillator(),g2=c.createGain();o.frequency.setValueAtTime(420,t);o.frequency.exponentialRampToValueAtTime(90,t+0.25);o.connect(g2);g2.connect(this.master);this.env(g2,0.5,0.005,0.25,t);o.start(t);o.stop(t+0.3);},
-  flush(){if(!this.ctx)return;const c=this.ctx,t=c.currentTime,s=c.createBufferSource();s.buffer=this.noise;s.loop=true;const f=c.createBiquadFilter();f.type='lowpass';f.frequency.setValueAtTime(400,t);f.frequency.linearRampToValueAtTime(2500,t+0.6);f.frequency.linearRampToValueAtTime(500,t+3.2);
+  flush(d=0){if(!this.ctx)return;const c=this.ctx,t=this.now()+d,s=c.createBufferSource();s.buffer=this.noise;s.loop=true;const f=c.createBiquadFilter();f.type='lowpass';f.frequency.setValueAtTime(400,t);f.frequency.linearRampToValueAtTime(2500,t+0.6);f.frequency.linearRampToValueAtTime(500,t+3.2);
     const g=c.createGain();g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.6,t+0.4);g.gain.setValueAtTime(0.6,t+1.8);g.gain.exponentialRampToValueAtTime(0.0001,t+3.5);s.connect(f);f.connect(g);g.connect(this.master);s.start(t);s.stop(t+3.6);},
   setOn(on){this.on=on;if(this.master)this.master.gain.value=on?0.9:0;}
 };
@@ -1119,12 +1122,13 @@ function inGut(name){return core.secAt(riderS).name===name;}
 // ---------------- ride state ----------------
 let state='menu',riderS=0,v=0,T=0,countT=0,idleT=0,flash=0,imp=0,roll=0,lift=0,sway=0,inVR=false,doneT=0,prevS=0,comfort=false;
 let uvula=null,stomachY=0;
+const REC=params.has('record');let SPEED=REC?1.6:1.3;
 const VT={out:4.5,mouth:5.4,pharynx:7.8,eso:7.8,cardia:6.6,stom:5,pylorus:5,duo:6,small:8.4,cecum:6.6,large:7.8,rectum:7.8,anal:8.4,out2:7};
 const events=[];
 function resetRide(){riderS=0;v=0;roll=0;lift=0;flash=0;imp=0;prevS=0;confettiOn=false;confetti.visible=false;state='idle';idleT=0;
   setHud('트리거를 당기면 출발!','안전바를 꼭 잡으세요');hud.visible=inVR;updateEnv(0,true);fade.material.opacity=0;}
-function startCount(){if(state!=='idle'&&state!=='done')return;if(state==='done'){resetRide();}state='count';countT=3.99;sound.init();if(sound.ctx&&sound.ctx.state==='suspended')sound.ctx.resume();ui.count(true);}
-function finish(){startConfetti();imp=1.2;sound.splash();setTimeout(()=>sound.flush(),900);setTimeout(()=>sound.tada(),2600);state='done';doneT=0;v=0;setHud('탐험 완료!','트리거를 당기면 다시 탈 수 있어요');hud.visible=inVR;ui.done();}
+function startCount(){if(state!=='idle'&&state!=='done')return;if(state==='done'){resetRide();}state='count';countT=3.99;sound.init();if(!REC&&sound.ctx&&sound.ctx.state==='suspended')sound.ctx.resume();ui.count(true);}
+function finish(){startConfetti();imp=1.2;sound.splash();sound.flush(0.9);sound.tada(2.6);state='done';doneT=0;v=0;setHud('탐험 완료!','트리거를 당기면 다시 탈 수 있어요');hud.visible=inVR;ui.done();}
 function addEvents(){
   const sq=(s,big)=>events.push({s,fn:()=>{imp=Math.max(imp,big?1.3:0.55);sound.squelch(big);fxSphincterSpray();}});
   sq((S.cardia.s0+S.cardia.s1)/2);sq((S.pylorus.s0+S.pylorus.s1)/2);sq((S.cecum.s0+S.cecum.s1)/2);
@@ -1132,16 +1136,16 @@ function addEvents(){
   events.push({s:S.anal.s1,fn:()=>{imp=1.6;flash=1;sound.squelch(true);}});
 }
 function step(dt){
-  const sc=comfort?0.82:1,name=core.secAt(riderS).name;
-  let vt=VT[name]*sc,drive=v<vt?0.9:0.35;
+  const sc=comfort&&!REC?0.82:1,name=core.secAt(riderS).name;
+  let vt=VT[name]*sc*SPEED,drive=v<vt?0.9:0.35;
   lerpArr(core.TR,riderS,_v);const tY=_v.y/(_v.length()||1);
   const sA=S.anal.s1,sEnd=L-0.3;
-  if(riderS>sA-22&&riderS<sA-6){vt=2.4;drive=1.8;}
+  if(riderS>sA-22&&riderS<sA-6){vt=2.4*Math.min(SPEED,1.4);drive=1.8;}
   else if(riderS>=sA-6&&riderS<sA+8){vt=19*sc;drive=3.5;}
   v+=(-9.8*tY*0.65+(vt-v)*drive)*dt;
   const climbing=tY>0.18&&v<3.6*sc;
   if(tY>0.18)v=Math.max(v,3.4*sc);
-  v=clamp(v,0,19);
+  v=clamp(v,0,19*Math.sqrt(SPEED));
   if(riderS>sA+8)v=Math.min(v,Math.sqrt(2*7.0*Math.max(0,sEnd-riderS)));else v=Math.max(v,1.5);
   prevS=riderS;riderS+=v*dt/Math.max(0.3,sampleS(core.STR,riderS));
   for(const e of events)if(prevS<e.s&&riderS>=e.s)e.fn();
@@ -1236,7 +1240,7 @@ function tick(){
   placeRig(dt);
   U.uRiderS.value=riderS;
   if(INFO.length)updateInfo();
-  monitor.visible=params.has('mon');front.visible=state!=='menu';{const p=monitor.userData.pop||0;const k=inVR?1:1.5;front.scale.setScalar(k*(1+0.06*p));if(inVR)front.position.set(0,0.62,-2.3);else front.position.set(0,0.5,-1.9);}if(monitor.userData.arm)monitor.userData.arm.visible=monitor.visible;
+  monitor.visible=params.has('mon');front.visible=state!=='menu';{const p=monitor.userData.pop||0;const k=inVR?1:1.5;front.scale.setScalar(k*(1+0.06*p));if(REC){front.position.set(-1.25,0.05,-1.75);front.rotation.set(-0.1,0.62,0,'YXZ');front.scale.setScalar(1.15*(1+0.06*p));}else if(inVR)front.position.set(0,0.62,-2.3);else front.position.set(0,0.5,-1.9);}if(monitor.userData.arm)monitor.userData.arm.visible=monitor.visible;
   document.getElementById('info').classList.toggle('hide',!params.has('dom')||inVR||state==='menu');
   updateEnv(dt);
   if(!inVR){camera.rotation.set(pitch,yaw,0);if(state==='menu'){camera.rotation.set(-0.08+Math.sin(T*0.2)*0.05,Math.sin(T*0.15)*0.25,0);}}
@@ -1264,12 +1268,104 @@ function tick(){
   if(renderer.xr.isPresenting){const bl=renderer.xr.getBaseLayer();UH.value=((bl&&(bl.framebufferHeight||bl.textureHeight))||1800)/2;}else{renderer.getDrawingBufferSize(_gs);UH.value=_gs.y/2;}
   const nm=core.secAt(riderS).name;sound.update(state==='ride'?v:0,nm!=='out'&&nm!=='out2'&&state!=='menu',climbing&&state==='ride');
   if(!inVR&&state!=='menu'){$('secName').textContent=SECNAME[nm]||'';$('prog').style.width=(riderS/L*100).toFixed(1)+'%';}
-  renderer.render(scene,camera);
+  if(!REC)renderer.render(scene,camera);
 }
 let lastN=-1;
 function setHudCount(n){if(n===lastN)return;lastN=n;const t=n>0?String(n):'출발!';setHud(t,n>0?'안전바를 꼭 잡으세요':'');hud.visible=inVR;if(!inVR)$('countBig').textContent=t;if(n<=0)setTimeout(()=>{$('countBig').textContent='';},700);}
 window.__debug={ride(s){resetRide();riderS=s;state='ride';v=5;updateEnv(0,true);},get state(){return state;},get v(){return v;},get s(){return riderS;},set s(x){riderS=x;updateEnv(0,true);},core,tick,setLook:(y,p)=>{yaw=y;pitch=p;}};
-init().then(()=>{if(params.get('noloop')==='1'){window.__renderOnce=(n=1)=>{for(let i=0;i<n;i++)tick();};}else renderer.setAnimationLoop(tick);});
+// ---------------- 360° video recorder ----------------
+async function runRecorder(){
+  const box=document.createElement('div');box.id='rec';box.innerHTML=`<div class="card"><span class="badge">360° VR 영상 만들기</span><h1>유튜브용 360° 영상 녹화</h1>
+  <p class="sub">롤러코스터를 처음부터 끝까지 360° 영상(mp4)으로 만들어 저장해요. 그래픽카드가 있는 PC 크롬에서 하면 빨라요.</p>
+  <label class="opts">해상도 <select id="recRes"><option value="3840">4K (3840×1920, 권장)</option><option value="2880">2.9K (2880×1440)</option><option value="1920">1920×960 (빠름)</option></select></label>
+  <button id="recGo">녹화 시작</button><div class="hint" id="recMsg"></div><div class="bar" style="margin-top:10px"><i id="recBar"></i></div>
+  <canvas id="recPrev" width="480" height="240" style="width:100%;margin-top:10px;border-radius:10px;background:#000"></canvas></div>`;
+  document.body.appendChild(box);$('menu').classList.add('hide');
+  const msg=t=>$('recMsg').textContent=t;
+  if(!('VideoEncoder' in window)){msg('이 브라우저는 영상 녹화를 지원하지 않아요. PC의 최신 크롬이나 엣지에서 열어 주세요.');$('recGo').disabled=true;return;}
+  $('recGo').onclick=async()=>{$('recGo').disabled=true;try{await record(+$('recRes').value,msg);}catch(e){msg('오류: '+e.message);console.error(e);$('recGo').disabled=false;}};
+}
+async function record(W0,msg){
+  const {Muxer,ArrayBufferTarget}=await import(location.hostname==='localhost'?'/node_modules/mp4-muxer/build/mp4-muxer.mjs':'https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/build/mp4-muxer.mjs');
+  const FPS=30;
+  // pick a supported size
+  let W=0,H=0,codec='';
+  for(const w of [W0,2880,2560,1920].filter(x=>x<=W0)){for(const c of ['avc1.640034','avc1.640033','avc1.4d0034']){
+    const s=await VideoEncoder.isConfigSupported({codec:c,width:w,height:w/2,bitrate:w>=3840?20e6:w>=2880?16e6:10e6,framerate:FPS});if(s.supported){W=w;H=w/2;codec=c;break;}}if(W)break;}
+  if(!W)throw new Error('H.264 인코더를 쓸 수 없어요');
+  let acodec=null;for(const c of ['mp4a.40.2','opus']){try{const s=await AudioEncoder.isConfigSupported({codec:c,sampleRate:48000,numberOfChannels:2,bitrate:192000});if(s.supported){acodec=c;break;}}catch(e){}}
+  msg(`${W}×${H} 준비 중…`);
+  const target=new ArrayBufferTarget();
+  const muxer=new Muxer({target,fastStart:false,firstTimestampBehavior:'offset',
+    video:{codec:'avc',width:W,height:H,frameRate:FPS},audio:acodec?{codec:acodec==='opus'?'opus':'aac',numberOfChannels:2,sampleRate:48000}:undefined});
+  const venc=new VideoEncoder({output:(ch,meta)=>muxer.addVideoChunk(ch,meta),error:e=>{throw e;}});
+  venc.configure({codec,width:W,height:H,bitrate:W>=3840?20e6:W>=2880?16e6:10e6,framerate:FPS,latencyMode:'quality'});
+  // cube camera + equirect pass
+  const face=Math.min(2048,Math.round(W/3.2/64)*64);
+  const crt=new THREE.WebGLCubeRenderTarget(face,{type:THREE.HalfFloatType,generateMipmaps:false});
+  const cube=new THREE.CubeCamera(0.05,4000,crt);rig.add(cube);
+  const eqMat=new THREE.ShaderMaterial({uniforms:{tCube:{value:crt.texture},uFade:{value:0}},depthTest:false,depthWrite:false,
+    vertexShader:`varying vec2 vUv; void main(){vUv=uv;gl_Position=vec4(position.xy,0.0,1.0);}`,
+    fragmentShader:`uniform samplerCube tCube; uniform float uFade; varying vec2 vUv;
+      void main(){ float lon=(vUv.x-0.5)*6.2831853; float lat=(vUv.y-0.5)*3.1415927; vec3 d=vec3(sin(lon)*cos(lat),sin(lat),-cos(lon)*cos(lat));
+        vec3 c=textureCube(tCube,d).rgb; c=mix(c,vec3(1.0),uFade); gl_FragColor=vec4(c,1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`});
+  const eqScene=new THREE.Scene();const eqCam=new THREE.OrthographicCamera(-1,1,1,-1,0,1);eqScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2),eqMat));
+  renderer.setPixelRatio(1);renderer.setSize(W,H,false);
+  const prev=$('recPrev').getContext('2d');
+  // offline audio
+  const MAXS=180,actx=new OfflineAudioContext(2,48000*MAXS,48000);sound.on=true;
+  // run
+  comfort=true;inVR=false;sound.ctx=null;sound.init(actx);resetRide();startCount();countT=1.99;
+  window.__fdt=1/FPS;let f=0,after=0;const t0=performance.now();
+  while(true){
+    sound.at=f/FPS;tick();
+    fade.visible=false;eqMat.uniforms.uFade.value=fade.material.opacity;
+    UH.value=face/2;cube.position.set(0,0,0);cube.update(renderer,scene);
+    renderer.setRenderTarget(null);renderer.render(eqScene,eqCam);
+    const vf=new VideoFrame(renderer.domElement,{timestamp:Math.round(f*1e6/FPS),duration:Math.round(1e6/FPS)});
+    venc.encode(vf,{keyFrame:f%(FPS*2)===0});vf.close();
+    while(venc.encodeQueueSize>4)await new Promise(r=>setTimeout(r,2));
+    f++;if(state==='done')after++;
+    if(f%10===0){const p=Math.min(1,riderS/L);$('recBar').style.width=(p*100).toFixed(1)+'%';const el=(performance.now()-t0)/1000;
+      msg(`녹화 중… ${(p*100).toFixed(0)}%  (영상 ${(f/FPS).toFixed(0)}초 · 남은 시간 약 ${Math.max(0,Math.round(el/Math.max(p,0.01)*(1-p)))}초)`);
+      prev.drawImage(renderer.domElement,0,0,480,240);await new Promise(r=>setTimeout(r,0));}
+    if(after>FPS*7||f>FPS*(MAXS-5)||(params.get('rectest')&&f>=FPS*+params.get('rectest')))break;
+  }
+  const dur=f/FPS;msg('영상 마무리 중…');await venc.flush();
+  if(acodec){sound.at=null;const buf=await actx.startRendering();const aenc=new AudioEncoder({output:(ch,meta)=>muxer.addAudioChunk(ch,meta),error:e=>{throw e;}});
+    aenc.configure({codec:acodec,sampleRate:48000,numberOfChannels:2,bitrate:192000});
+    const N=Math.floor(dur*48000),L0=buf.getChannelData(0),R0=buf.getChannelData(1);
+    for(let i=0;i<N;i+=4800){const n=Math.min(4800,N-i);const data=new Float32Array(n*2);data.set(L0.subarray(i,i+n),0);data.set(R0.subarray(i,i+n),n);
+      const ad=new AudioData({format:'f32-planar',sampleRate:48000,numberOfFrames:n,numberOfChannels:2,timestamp:Math.round(i/48000*1e6),data});aenc.encode(ad);ad.close();}
+    await aenc.flush();}
+  muxer.finalize();
+  const out=inject360(new Uint8Array(target.buffer));
+  const blob=new Blob([out],{type:'video/mp4'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='body-coaster-360.mp4';document.body.appendChild(a);a.click();
+  $('recBar').style.width='100%';msg(`완료! ${(blob.size/1e6).toFixed(0)}MB · ${dur.toFixed(0)}초 영상이 저장됐어요 (body-coaster-360.mp4). 유튜브에 그대로 올리면 360°로 인식돼요.`);
+  const again=document.createElement('a');again.href=a.href;again.download=a.download;again.textContent='다시 저장하기';again.className='send';$('recMsg').after(again);
+}
+// Spherical Video V1 metadata (uuid box inside the video trak) so YouTube treats it as 360°
+function inject360(buf){
+  const dv=new DataView(buf.buffer,buf.byteOffset,buf.byteLength);
+  const typ=o=>String.fromCharCode(buf[o+4],buf[o+5],buf[o+6],buf[o+7]);
+  const boxes=(s,e)=>{const r=[];let o=s;while(o+8<=e){let sz=dv.getUint32(o);if(sz===1)sz=Number(dv.getBigUint64(o+8));if(sz===0)sz=e-o;r.push({o,sz,t:typ(o)});o+=sz;}return r;};
+  const top=boxes(0,buf.length);const moov=top.find(b=>b.t==='moov');if(!moov)return buf;
+  const after=top.filter(b=>b.o>moov.o);
+  const traks=boxes(moov.o+8,moov.o+moov.sz).filter(b=>b.t==='trak');
+  const isVideo=tr=>{const md=boxes(tr.o+8,tr.o+tr.sz).find(b=>b.t==='mdia');if(!md)return false;const hd=boxes(md.o+8,md.o+md.sz).find(b=>b.t==='hdlr');return hd&&typ(hd.o+8+4)==='vide';};
+  const vt=traks.find(isVideo);if(!vt)return buf;
+  const xml='<?xml version="1.0"?><rdf:SphericalVideo xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:GSpherical="http://ns.google.com/videos/1.0/spherical/"><GSpherical:Spherical>true</GSpherical:Spherical><GSpherical:Stitched>true</GSpherical:Stitched><GSpherical:StitchingSoftware>Spherical Metadata Tool</GSpherical:StitchingSoftware><GSpherical:ProjectionType>equirectangular</GSpherical:ProjectionType></rdf:SphericalVideo>';
+  const xb=new TextEncoder().encode(xml);const uuid=[0xff,0xcc,0x82,0x63,0xf8,0x55,0x4a,0x93,0x88,0x14,0x58,0x7a,0x02,0x52,0x1f,0xdd];
+  const box=new Uint8Array(8+16+xb.length);const bd=new DataView(box.buffer);bd.setUint32(0,box.length);box.set([0x75,0x75,0x69,0x64],4);box.set(uuid,8);box.set(xb,24);
+  if(after.some(b=>b.t==='mdat'))return buf; // moov must come after media data, or chunk offsets would shift
+  const ins=vt.o+vt.sz;const out=new Uint8Array(buf.length+box.length);out.set(buf.subarray(0,ins),0);out.set(box,ins);out.set(buf.subarray(ins),ins+box.length);
+  const od=new DataView(out.buffer);od.setUint32(vt.o,vt.sz+box.length);od.setUint32(moov.o,moov.sz+box.length);
+  return out;
+}
+init().then(()=>{if(REC){runRecorder();return;}if(params.get('noloop')==='1'){window.__renderOnce=(n=1)=>{for(let i=0;i<n;i++)tick();};}else renderer.setAnimationLoop(tick);});
 
 </script>
 </body>
