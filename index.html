@@ -1171,7 +1171,7 @@ const ui={
   count(on){$('menu').classList.add('hide');$('done').classList.add('hide');if(!inVR)$('hud').classList.remove('hide');},
   done(){if(!inVR)$('done').classList.remove('hide');},
 };
-{const tgt=location.origin.endsWith('github.io')?'https://baektt-maker.github.io/body-coaster-vr/':location.href.split('?')[0];
+{const tgt='https://baektt-maker.github.io/body-coaster-vr/';
   $('btnSend').href='https://www.oculus.com/open_url/?url='+encodeURIComponent(tgt);$('btnSend').target='_blank';if(isQuest)$('btnSend').style.display='none';}
 $('optComfort').onchange=e=>{comfort=e.target.checked;};
 $('optSound').onchange=e=>sound.setOn(e.target.checked);
