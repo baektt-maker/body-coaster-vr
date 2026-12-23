@@ -1361,8 +1361,16 @@ function inject360(buf){
   const xb=new TextEncoder().encode(xml);const uuid=[0xff,0xcc,0x82,0x63,0xf8,0x55,0x4a,0x93,0x88,0x14,0x58,0x7a,0x02,0x52,0x1f,0xdd];
   const box=new Uint8Array(8+16+xb.length);const bd=new DataView(box.buffer);bd.setUint32(0,box.length);box.set([0x75,0x75,0x69,0x64],4);box.set(uuid,8);box.set(xb,24);
   if(after.some(b=>b.t==='mdat'))return buf; // moov must come after media data, or chunk offsets would shift
-  const ins=vt.o+vt.sz;const out=new Uint8Array(buf.length+box.length);out.set(buf.subarray(0,ins),0);out.set(box,ins);out.set(buf.subarray(ins),ins+box.length);
-  const od=new DataView(out.buffer);od.setUint32(vt.o,vt.sz+box.length);od.setUint32(moov.o,moov.sz+box.length);
+  // V2: st3d + sv3d(svhd, proj(prhd, equi)) appended to the avc1 sample entry
+  const mk=(t,p)=>{const o=new Uint8Array(8+p.length);new DataView(o.buffer).setUint32(0,o.length);o.set([...t].map(c=>c.charCodeAt(0)),4);o.set(p,8);return o;};
+  const cat=(...a)=>{const o=new Uint8Array(a.reduce((s,x)=>s+x.length,0));let k=0;for(const x of a){o.set(x,k);k+=x.length;}return o;};
+  const z=n=>new Uint8Array(n);
+  const v2=cat(mk('st3d',z(5)),mk('sv3d',cat(mk('svhd',cat(z(4),new TextEncoder().encode('Spherical Metadata Tool\0'))),mk('proj',cat(mk('prhd',z(16)),mk('equi',z(20)))))));
+  const md=boxes(vt.o+8,vt.o+vt.sz).find(b=>b.t==='mdia'),mi=boxes(md.o+8,md.o+md.sz).find(b=>b.t==='minf'),st=boxes(mi.o+8,mi.o+mi.sz).find(b=>b.t==='stbl'),sd=boxes(st.o+8,st.o+st.sz).find(b=>b.t==='stsd');
+  const en=boxes(sd.o+16,sd.o+sd.sz)[0];
+  const p1=en.o+en.sz,p2=vt.o+vt.sz,add=v2.length+box.length;
+  const out=new Uint8Array(buf.length+add);out.set(buf.subarray(0,p1),0);out.set(v2,p1);out.set(buf.subarray(p1,p2),p1+v2.length);out.set(box,p2+v2.length);out.set(buf.subarray(p2),p2+add);
+  const od=new DataView(out.buffer);for(const b of [en,sd,st,mi,md])od.setUint32(b.o,b.sz+v2.length);od.setUint32(vt.o,vt.sz+add);od.setUint32(moov.o,moov.sz+add);
   return out;
 }
 init().then(()=>{if(REC){runRecorder();return;}if(params.get('noloop')==='1'){window.__renderOnce=(n=1)=>{for(let i=0;i<n;i++)tick();};}else renderer.setAnimationLoop(tick);});
