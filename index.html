@@ -847,6 +847,62 @@ function buildParticles(){
     const pts=new THREE.Points(g,m);pts.frustumCulled=false;pts.renderOrder=2;addZone(pts,S.mouth.s0-30,S.anal.s1+5);}
 }
 
+// ---------------- dynamic liquid FX (saliva, gastric juice, wake spray) ----------------
+const FX={n:HQ?1600:900,i:0};
+function buildFX(){
+  const n=FX.n;FX.p=new Float32Array(n*3);FX.v=new Float32Array(n*3);FX.c=new Float32Array(n*4);FX.s=new Float32Array(n);FX.life=new Float32Array(n);FX.age=new Float32Array(n);FX.g=new Float32Array(n);
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(FX.p,3).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('aCol',new THREE.BufferAttribute(FX.c,4).setUsage(THREE.DynamicDrawUsage));g.setAttribute('aSize',new THREE.BufferAttribute(FX.s,1).setUsage(THREE.DynamicDrawUsage));
+  const mat=new THREE.ShaderMaterial({uniforms:{uHalfH:UH},transparent:true,depthWrite:false,
+    vertexShader:`#define PMAX ${HQ?'90.0':'48.0'}
+attribute vec4 aCol; attribute float aSize; uniform float uHalfH; varying vec4 vC;
+void main(){ vec4 mv=modelViewMatrix*vec4(position,1.0); float d=-mv.z; gl_Position=projectionMatrix*mv;
+ gl_PointSize=clamp(aSize*projectionMatrix[1][1]*uHalfH/max(d,0.1),0.0,PMAX); vC=vec4(aCol.rgb,aCol.a*smoothstep(0.35,1.0,d)); }`,
+    fragmentShader:`varying vec4 vC; void main(){ vec2 q=gl_PointCoord*2.0-1.0; float r=dot(q,q); if(r>1.0) discard;
+ vec3 col=vC.rgb+pow(max(0.0,1.0-length(q-vec2(-0.35,0.35))*2.3),3.0)*0.8; gl_FragColor=vec4(col,vC.a*smoothstep(1.0,0.6,r)); }`});
+  FX.pts=new THREE.Points(g,mat);FX.pts.frustumCulled=false;FX.pts.renderOrder=3;scene.add(FX.pts);
+  // emitters: [s, theta, kind]
+  const o=new Float32Array(11),P=new V3(),T=new V3(),N=new V3(),B=new V3();
+  const mk=(s,th,kind,period,inset=0.94)=>{core.shapeAt(s,th,o);frameC(s,P,T,N,B);
+    const p=P.clone().addScaledVector(B,o[0]*inset).addScaledVector(N,o[1]*inset);
+    const dir=new V3().addScaledVector(B,-o[0]).addScaledVector(N,-o[1]).normalize().addScaledVector(T,0.25).normalize();
+    return {s,p,dir,kind,period,next:Math.random()*period};};
+  FX.em=[];
+  const Mo=S.mouth.s0;
+  // saliva: under-tongue (sublingual/submandibular ducts) and cheeks (parotid ducts beside upper molars)
+  for(const sd of [-1,1]){FX.em.push(mk(Mo+7,sd>0?-0.95:Math.PI+0.95,'saliva',1.6));FX.em.push(mk(Mo+10,sd>0?0.35:Math.PI-0.35,'saliva',2.1));}
+  // gastric juice: gastric pits squirting from the upper walls of the stomach
+  const St=S.stom;for(let k=0;k<10;k++){const s=St.s0+10+k*(St.s1-St.s0-20)/9;FX.em.push(mk(s,rnd(0.3,Math.PI-0.3),'gastric',rnd(1.8,3.2)));}
+  // mucus squeezed out in the esophagus folds
+  const Es=S.eso;for(let k=0;k<6;k++){const s=Es.s0+10+k*(Es.s1-Es.s0-20)/5;FX.em.push(mk(s,rnd(0,TAU),'mucus',rnd(2.5,4)));}
+}
+function fxSpawn(p,v,col,a,size,life,grav=9.8){const i=FX.i;FX.i=(FX.i+1)%FX.n;
+  FX.p[i*3]=p.x;FX.p[i*3+1]=p.y;FX.p[i*3+2]=p.z;FX.v[i*3]=v.x;FX.v[i*3+1]=v.y;FX.v[i*3+2]=v.z;
+  FX.c[i*4]=col[0];FX.c[i*4+1]=col[1];FX.c[i*4+2]=col[2];FX.c[i*4+3]=a;FX.s[i]=size;FX.life[i]=life;FX.age[i]=0;FX.g[i]=grav;}
+const FXCOL={saliva:[0.92,0.96,1.0],gastric:[0.78,0.86,0.3],mucus:[0.95,0.92,0.86]};
+const _fv=new V3(),_fp=new V3();
+function fxBurst(em,cnt,speed){const c=FXCOL[em.kind];for(let k=0;k<cnt;k++){
+  _fv.copy(em.dir).multiplyScalar(speed*rnd(0.6,1.2)).add(_v.set(rnd(-1,1),rnd(-1,1),rnd(-1,1)).multiplyScalar(speed*0.25));
+  fxSpawn(em.p,_fv,c,em.kind==='saliva'?0.75:0.9,rnd(0.08,0.2),rnd(0.9,1.6),em.kind==='mucus'?3:7);}}
+function updateFX(dt){
+  if(!FX.p)return;
+  for(const em of FX.em){const d=em.s-riderS;if(d<-15||d>45)continue;em.next-=dt;
+    if(em.next<=0){em.next=em.period*rnd(0.8,1.2);
+      if(em.kind==='saliva')fxBurst(em,HQ?40:24,5.5);else if(em.kind==='gastric'){fxBurst(em,HQ?55:30,6);if(Math.abs(d)<25)sound.squirt();}else fxBurst(em,HQ?18:10,2.2);}}
+  // wake spray when the cart skims the gastric juice
+  if(core.secAt(riderS).name==='stom'&&state==='ride'&&v>1){
+    const h=P0.y-stomachY;if(h<2.4){const n=Math.min(14,Math.max(2,Math.round(v*(HQ?1.6:1)*dt*60/3)));
+      for(let k=0;k<n;k++){const sd=Math.random()<0.5?-1:1;_fp.copy(P0).addScaledVector(B0,sd*rnd(0.6,0.9)).addScaledVector(T0,rnd(-0.5,0.6));_fp.y=stomachY+0.05;
+        _fv.copy(B0).multiplyScalar(sd*rnd(1,2.5)).addScaledVector(T0,-v*0.25);_fv.y=rnd(2,4.5)*(0.6+v/12);
+        fxSpawn(_fp,_fv,[0.97,0.98,0.88],0.9,rnd(0.07,0.16),rnd(0.5,0.9),9.8);}}}
+  for(let i=0;i<FX.n;i++){if(FX.life[i]<=0){FX.c[i*4+3]=0;continue;}FX.age[i]+=dt;if(FX.age[i]>FX.life[i]){FX.life[i]=0;FX.c[i*4+3]=0;continue;}
+    FX.v[i*3+1]-=FX.g[i]*dt;FX.p[i*3]+=FX.v[i*3]*dt;FX.p[i*3+1]+=FX.v[i*3+1]*dt;FX.p[i*3+2]+=FX.v[i*3+2]*dt;
+    const f=FX.age[i]/FX.life[i];if(f>0.7)FX.c[i*4+3]*=0.9;}
+  const ga=FX.pts.geometry.attributes;ga.position.needsUpdate=true;ga.aCol.needsUpdate=true;ga.aSize.needsUpdate=true;
+}
+function fxSphincterSpray(){for(let k=0;k<(HQ?70:40);k++){_fp.copy(P0).addScaledVector(T0,rnd(2,5)).addScaledVector(B0,rnd(-1.5,1.5)).addScaledVector(N0,rnd(-1,1.2));
+  _fv.copy(T0).multiplyScalar(-rnd(1,4)).add(_v.set(rnd(-2,2),rnd(0,3),rnd(-2,2)));fxSpawn(_fp,_fv,[0.95,0.85,0.8],0.7,rnd(0.05,0.12),rnd(0.6,1.1),6);}}
+
 // ---------------- signs ----------------
 function roundRect(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
 function wrapText(ctx,text,maxW){const words=text.split(' '),lines=[];let cur='';for(const w of words){const t=cur?cur+' '+w:w;if(ctx.measureText(t).width>maxW&&cur){lines.push(cur);cur=w;}else cur=t;}if(cur)lines.push(cur);return lines;}
@@ -934,6 +990,8 @@ function buildCart(){
 const infoCv=document.createElement('canvas');infoCv.width=1024;infoCv.height=700;const infoCtx=infoCv.getContext('2d');
 const infoTex=new THREE.CanvasTexture(infoCv);infoTex.colorSpace=THREE.SRGBColorSpace;infoTex.anisotropy=8;
 const monitor=new THREE.Group();
+const front=new THREE.Mesh(new THREE.PlaneGeometry(1.15,0.79),new THREE.MeshBasicMaterial({map:infoTex,transparent:true,opacity:0.95,depthTest:false,depthWrite:false,fog:false,toneMapped:false}));
+front.renderOrder=998;front.position.set(0,0.62,-2.3);front.rotation.x=-0.12;rig.add(front);front.visible=false;
 function buildMonitor(){
   const scr=new THREE.Mesh(new THREE.PlaneGeometry(1.02,0.7),new THREE.MeshBasicMaterial({map:infoTex,toneMapped:false,fog:false}));
   const bez=new THREE.Mesh(new RoundedBoxGeometry(1.1,0.78,0.05,3,0.02),new THREE.MeshStandardMaterial({color:0x15181f,roughness:0.5,metalness:0.4,emissive:0x5fe1ff,emissiveIntensity:0}));monitor.userData.bez=bez;bez.position.z=-0.028;
@@ -948,8 +1006,8 @@ function richWrap(c,text,maxW){ // [[term]] highlighted
 let curInfo=-1;
 function drawInfo(card){
   const c=infoCtx,W=1024,H=700;c.clearRect(0,0,W,H);
-  const g=c.createLinearGradient(0,0,0,H);g.addColorStop(0,'#071a28');g.addColorStop(1,'#04101a');c.fillStyle=g;c.fillRect(0,0,W,H);
-  c.strokeStyle='rgba(95,225,255,0.12)';c.lineWidth=1;for(let x=0;x<W;x+=32){c.beginPath();c.moveTo(x,0);c.lineTo(x,H);c.stroke();}for(let y=0;y<H;y+=32){c.beginPath();c.moveTo(0,y);c.lineTo(W,y);c.stroke();}
+  roundRect(c,6,6,W-12,H-12,40);c.fillStyle='rgba(4,14,26,0.55)';c.fill();c.lineWidth=4;c.strokeStyle='rgba(95,225,255,0.85)';c.stroke();
+  c.shadowColor='rgba(0,0,0,0.85)';c.shadowBlur=10;
   c.fillStyle='#5fe1ff';c.font=`700 28px ${FONT}`;c.textAlign='left';c.textBaseline='top';c.fillText('인체 탐사 모니터  ·  '+card.tag,40,30);
   c.fillStyle='#ffffff';c.font=`900 64px ${FONT}`;c.fillText(card.title,40,72);
   if(card.en){c.fillStyle='#8fb7c8';c.font=`700 30px ${FONT}`;c.fillText(card.en,40+c.measureText('').width,148);}
@@ -959,7 +1017,7 @@ function drawInfo(card){
     c.fillStyle='#5fe1ff';c.beginPath();c.arc(56,y+22,7,0,TAU);c.fill();
     for(const ln of lines){let x=80;for(const t of ln){c.fillStyle=t.hi?'#ffd84a':'#e8f4fa';c.font=`${t.hi?800:600} 37px ${FONT}`;c.fillText(t.w,x,y);x+=c.measureText(t.w).width;}y+=48;}
     y+=14;if(y>H-40)break;}
-  infoTex.needsUpdate=true;
+  c.shadowBlur=0;infoTex.needsUpdate=true;
   // 2D overlay
   const el=document.getElementById('info');if(el){el.querySelector('.it').textContent=card.title;el.querySelector('.ie').textContent=card.en||'';
     el.querySelector('ul').innerHTML=card.lines.map(l=>'<li>'+l.replace(/[&<>]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[ch])).replace(/\[\[(.*?)\]\]/g,'<b>$1</b>')+'</li>').join('');}
@@ -1026,6 +1084,7 @@ const sound={ctx:null,on:true,
     if(inside&&t>this.nextBeat){this.thump(t+0.01,0.45);this.thump(t+0.29,0.3);this.nextBeat=t+0.95;}
     if(climb&&t>this.nextClick){this.click();this.nextClick=t+0.13;}
     if(inGut('stom')&&t>this.nextGurgle){this.gurgle();this.nextGurgle=t+rnd(0.8,2.4);}},
+  squirt(){if(!this.ctx)return;const c=this.ctx,t=c.currentTime,s=c.createBufferSource();s.buffer=this.noise;const f=c.createBiquadFilter();f.type='highpass';f.frequency.value=2500;const g=c.createGain();s.connect(f);f.connect(g);g.connect(this.master);this.env(g,0.12,0.01,0.35,t);s.start(t);s.stop(t+0.45);},
   chime(){if(!this.ctx)return;const c=this.ctx,t=c.currentTime;[[880,0],[1318.5,0.14]].forEach(([f,d])=>{const o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.value=f;o.connect(g);g.connect(this.master);this.env(g,0.28,0.01,0.6,t+d);o.start(t+d);o.stop(t+d+0.8);});},
   splash(){if(!this.ctx)return;const c=this.ctx,t=c.currentTime,s=c.createBufferSource();s.buffer=this.noise;const f=c.createBiquadFilter();f.type='bandpass';f.frequency.setValueAtTime(900,t);f.frequency.exponentialRampToValueAtTime(300,t+0.6);const g=c.createGain();s.connect(f);f.connect(g);g.connect(this.master);this.env(g,0.9,0.01,0.7,t);s.start(t);s.stop(t+0.8);
     const o=c.createOscillator(),g2=c.createGain();o.frequency.setValueAtTime(420,t);o.frequency.exponentialRampToValueAtTime(90,t+0.25);o.connect(g2);g2.connect(this.master);this.env(g2,0.5,0.005,0.25,t);o.start(t);o.stop(t+0.3);},
@@ -1065,7 +1124,7 @@ function resetRide(){riderS=0;v=0;roll=0;lift=0;flash=0;imp=0;prevS=0;confettiOn
 function startCount(){if(state!=='idle'&&state!=='done')return;if(state==='done'){resetRide();}state='count';countT=3.99;sound.init();if(sound.ctx&&sound.ctx.state==='suspended')sound.ctx.resume();ui.count(true);}
 function finish(){startConfetti();imp=1.2;sound.splash();setTimeout(()=>sound.flush(),900);setTimeout(()=>sound.tada(),2600);state='done';doneT=0;v=0;setHud('탐험 완료!','트리거를 당기면 다시 탈 수 있어요');hud.visible=inVR;ui.done();}
 function addEvents(){
-  const sq=(s,big)=>events.push({s,fn:()=>{imp=Math.max(imp,big?1.3:0.55);sound.squelch(big);}});
+  const sq=(s,big)=>events.push({s,fn:()=>{imp=Math.max(imp,big?1.3:0.55);sound.squelch(big);fxSphincterSpray();}});
   sq((S.cardia.s0+S.cardia.s1)/2);sq((S.pylorus.s0+S.pylorus.s1)/2);sq((S.cecum.s0+S.cecum.s1)/2);
   events.push({s:S.mouth.s0,fn:()=>sound.squelch(false)});
   events.push({s:S.anal.s1,fn:()=>{imp=1.6;flash=1;sound.squelch(true);}});
@@ -1141,7 +1200,7 @@ const SECNAME={out:'출발 승강장',mouth:'1 · 입 (구강)',pharynx:'2 · �
 async function init(){
   const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   try{await Promise.race([document.fonts.load(`900 80px "Noto Sans KR"`,'인체탐험입구강식도위소장대장항문'),sleep(3000)]);await Promise.race([document.fonts.load(`700 40px "Noto Sans KR"`,'가나다'),sleep(1500)]);}catch(e){}
-  buildWall();buildRails();buildVilli();buildHead();uvula=buildMouthParts();buildExitWall();stomachY=buildStomach();buildPapilla();buildStrands();buildParticles();buildWorld();buildCart();buildMonitor();buildInfo();addEvents();
+  buildWall();buildRails();buildVilli();buildHead();uvula=buildMouthParts();buildExitWall();stomachY=buildStomach();buildPapilla();buildFX();buildStrands();buildParticles();buildWorld();buildCart();buildMonitor();buildInfo();addEvents();
   const mid=x=>(S[x].s0);
   addSign(7,'','인체 탐험 익스프레스','입에서 항문까지, 소화관 약 9m를 따라가는 여행',{y:0.9,x:-3.6,w:2.6,vis:30});
   addSign(S.mouth.s0-0.8,'1','입 (구강)','기계적 소화 + 침 아밀레이스의 화학적 소화',{y:4.3,w:4.4,vis:40});
@@ -1173,8 +1232,8 @@ function tick(){
   placeRig(dt);
   U.uRiderS.value=riderS;
   if(INFO.length)updateInfo();
-  monitor.visible=inVR||params.has('mon');if(monitor.userData.arm)monitor.userData.arm.visible=monitor.visible;
-  document.getElementById('info').classList.toggle('hide',inVR||state==='menu');
+  monitor.visible=params.has('mon');front.visible=state!=='menu';{const p=monitor.userData.pop||0;const k=inVR?1:1.5;front.scale.setScalar(k*(1+0.06*p));if(inVR)front.position.set(0,0.62,-2.3);else front.position.set(0,0.5,-1.9);}if(monitor.userData.arm)monitor.userData.arm.visible=monitor.visible;
+  document.getElementById('info').classList.toggle('hide',!params.has('dom')||inVR||state==='menu');
   updateEnv(dt);
   if(!inVR){camera.rotation.set(pitch,yaw,0);if(state==='menu'){camera.rotation.set(-0.08+Math.sin(T*0.2)*0.05,Math.sin(T*0.15)*0.25,0);}}
   // streaming visibility
@@ -1185,6 +1244,7 @@ function tick(){
   if(headParts){const bk=(T%4.3);const cl=bk<0.15?Math.sin(bk/0.15*Math.PI):0;for(const l of headParts.lids)l.rotation.x=-1.0+cl*1.45;}
   for(const z of zones)z.obj.visible=riderS>=z.a&&riderS<=z.b;
   // animations
+  updateFX(dt);
   if(uvula){uvula.rotation.x=Math.sin(T*2.1)*0.16;uvula.rotation.z=Math.sin(T*1.3)*0.08;}
   if(food&&food.visible){const P=_P,Tt=_T,N=_N,B=_B;food.userData.p.forEach((f,k)=>{const s=f.s+Math.sin(T*0.25+f.ph)*2,th=f.th+T*f.w*0.6;frameC(s,P,Tt,N,B);
       _dummy.position.copy(P).addScaledVector(B,Math.cos(th)*f.rho).addScaledVector(N,Math.sin(th)*f.rho);_dummy.rotation.set(f.rot.x+T*0.4,f.rot.y+T*0.3,f.rot.z);_dummy.scale.setScalar(f.sc);_dummy.updateMatrix();food.setMatrixAt(k,_dummy.matrix);});
